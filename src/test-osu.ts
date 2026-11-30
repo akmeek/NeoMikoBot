@@ -34,7 +34,7 @@ if (!reponseProfil.ok) {
   console.log("Erreur :", reponseProfil.status);
 } else {
   const profile = await reponseProfil.json();
-  console.log(profile.username);
+  console.log("user " + profile.username);
   console.log(profile.statistics);
-  console.log(profile.follower_count);
+  console.log("follower count " + profile.follower_count);
 }
