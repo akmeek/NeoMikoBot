@@ -67,3 +67,13 @@ var registry = []Command{
     }
 }
 ```
+
+# My app is deployed on my server
+
+After a successful change, do the following to apply the changes into the production bot
+
+```
+docker compose down
+git pull
+docker compose up -d --build
+```
