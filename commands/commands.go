@@ -28,6 +28,28 @@ func float64Ptr(v float64) *float64 {
 	return &v
 }
 
+func resolveUsername(ic *discordgo.InteractionCreate) string {
+	if ic.Member != nil && ic.Member.User != nil {
+		if ic.Member.User.GlobalName != "" {
+			return ic.Member.User.GlobalName
+		}
+		if ic.Member.User.Username != "" {
+			return ic.Member.User.Username
+		}
+	}
+
+	if ic.User != nil {
+		if ic.User.GlobalName != "" {
+			return ic.User.GlobalName
+		}
+		if ic.User.Username != "" {
+			return ic.User.Username
+		}
+	}
+
+	return "User"
+}
+
 var byName = buildIndex(registry)
 
 func buildIndex(cmds []Command) map[string]HandlerFunc {

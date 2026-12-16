@@ -5,6 +5,7 @@ import (
 	"log"
 	"os"
 	"os/signal"
+	"strings"
 	"syscall"
 
 	"github.com/bwmarrin/discordgo"
@@ -22,9 +23,6 @@ func main() {
 		log.Fatal("missing DISCORD_TOKEN")
 	}
 	guildID := os.Getenv("GUILD_ID")
-	if guildID == "" {
-		log.Fatal("missing GUILD_ID")
-	}
 
 	sess, err := discordgo.New("Bot " + token)
 	if err != nil {
@@ -39,7 +37,7 @@ func main() {
 			return
 		}
 
-		if m.Content == "quoi" {
+		if strings.ToLower(m.Content) == "quoi" {
 			if _, err := s.ChannelMessageSend(m.ChannelID, "feur"); err != nil {
 				log.Println("error sending message:", err)
 			}

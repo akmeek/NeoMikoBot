@@ -53,13 +53,7 @@ func handleRoll(s *discordgo.Session, ic *discordgo.InteractionCreate) {
 		max = 2
 	}
 
-	username := "User"
-	if ic.Member != nil && ic.Member.User != nil {
-		username = ic.Member.User.GlobalName
-	} else if ic.User != nil {
-		username = ic.User.Username
-	}
-
+	username := resolveUsername(ic)
 	result := rand.IntN(int(max)) + 1
 	msg := fmt.Sprintf("Rolling %d...\n%s rolls %d point(s)", max, username, result)
 
