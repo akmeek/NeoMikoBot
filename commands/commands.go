@@ -8,7 +8,6 @@ import (
 
 type HandlerFunc func(s *discordgo.Session, ic *discordgo.InteractionCreate)
 
-// Command associe la définition Discord à sa fonction d'exécution.
 type Command struct {
 	Definition *discordgo.ApplicationCommand
 	Handler    HandlerFunc
@@ -19,6 +18,14 @@ var registry = []Command{
 		Definition: testCommand,
 		Handler:    handleTest,
 	},
+	{
+		Definition: rollCommand,
+		Handler:    handleRoll,
+	},
+}
+
+func float64Ptr(v float64) *float64 {
+	return &v
 }
 
 var byName = buildIndex(registry)
@@ -31,7 +38,6 @@ func buildIndex(cmds []Command) map[string]HandlerFunc {
 	return m
 }
 
-// Definitions retourne toutes les commandes à synchroniser avec Discord.
 func Definitions() []*discordgo.ApplicationCommand {
 	defs := make([]*discordgo.ApplicationCommand, 0, len(registry))
 	for _, c := range registry {
@@ -40,7 +46,6 @@ func Definitions() []*discordgo.ApplicationCommand {
 	return defs
 }
 
-// Handle exécute le handler correspondant à l'interaction reçue.
 func Handle(s *discordgo.Session, ic *discordgo.InteractionCreate) {
 	if ic.Type != discordgo.InteractionApplicationCommand {
 		return
