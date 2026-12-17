@@ -1,28 +1,10 @@
 package commands
 
 import (
-	"log"
+	"go-discord-bot/osu"
 
 	"github.com/bwmarrin/discordgo"
 )
-
-type HandlerFunc func(s *discordgo.Session, ic *discordgo.InteractionCreate)
-
-type Command struct {
-	Definition *discordgo.ApplicationCommand
-	Handler    HandlerFunc
-}
-
-var registry = []Command{
-	{
-		Definition: testCommand,
-		Handler:    handleTest,
-	},
-	{
-		Definition: rollCommand,
-		Handler:    handleRoll,
-	},
-}
 
 func float64Ptr(v float64) *float64 {
 	return &v
@@ -50,35 +32,72 @@ func resolveUsername(ic *discordgo.InteractionCreate) string {
 	return "User"
 }
 
-var byName = buildIndex(registry)
-
-func buildIndex(cmds []Command) map[string]HandlerFunc {
-	m := make(map[string]HandlerFunc, len(cmds))
-	for _, c := range cmds {
-		m[c.Definition.Name] = c.Handler
-	}
-	return m
+type Command struct {
+	Definition *discordgo.ApplicationCommand
+	Handler    func(s *discordgo.Session, ic *discordgo.InteractionCreate)
 }
 
-func Definitions() []*discordgo.ApplicationCommand {
-	defs := make([]*discordgo.ApplicationCommand, 0, len(registry))
-	for _, c := range registry {
-		defs = append(defs, c.Definition)
+type Registry struct {
+	osuClient *osu.Client
+	byName    map[string]Command
+}
+
+func NewRegistry(osuClient *osu.Client) *Registry {
+	r := &Registry{
+		osuClient: osuClient,
+	}
+	r.byName = buildIndex(r.entries())
+	return r
+}
+
+func (r *Registry) entries() []Command {
+	return []Command{
+		{
+			Definition: testCommand,
+			Handler: func(s *discordgo.Session, ic *discordgo.InteractionCreate) {
+				handleTest(s, ic)
+			},
+		},
+		{
+			Definition: rollCommand,
+			Handler: func(s *discordgo.Session, ic *discordgo.InteractionCreate) {
+				handleRoll(s, ic)
+			},
+		},
+		{
+			Definition: osuprofileCommand,
+			Handler:    r.handleOsuprofile,
+		},
+	}
+}
+
+func buildIndex(entries []Command) map[string]Command {
+	idx := make(map[string]Command, len(entries))
+	for _, entry := range entries {
+		if entry.Definition != nil {
+			idx[entry.Definition.Name] = entry
+		}
+	}
+	return idx
+}
+
+func (r *Registry) Definitions() []*discordgo.ApplicationCommand {
+	entries := r.entries()
+	defs := make([]*discordgo.ApplicationCommand, 0, len(entries))
+	for _, entry := range entries {
+		defs = append(defs, entry.Definition)
 	}
 	return defs
 }
 
-func Handle(s *discordgo.Session, ic *discordgo.InteractionCreate) {
+func (r *Registry) Dispatch(s *discordgo.Session, ic *discordgo.InteractionCreate) {
 	if ic.Type != discordgo.InteractionApplicationCommand {
 		return
 	}
-
 	name := ic.ApplicationCommandData().Name
-	handler, ok := byName[name]
+	cmd, ok := r.byName[name]
 	if !ok {
-		log.Printf("unknown command received: %s", name)
 		return
 	}
-
-	handler(s, ic)
+	cmd.Handler(s, ic)
 }

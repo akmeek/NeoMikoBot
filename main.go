@@ -1,68 +1,78 @@
 package main
 
 import (
-	"fmt"
 	"log"
 	"os"
 	"os/signal"
 	"strings"
 	"syscall"
 
+	"go-discord-bot/commands"
+	"go-discord-bot/osu"
+
 	"github.com/bwmarrin/discordgo"
 	"github.com/joho/godotenv"
-
-	"go-discord-bot/commands"
 )
 
 func main() {
-	if err := godotenv.Load(); err != nil {
-		log.Println("no .env file found, using system environment variables:", err)
-	}
+	_ = godotenv.Load()
+
 	token := os.Getenv("DISCORD_TOKEN")
 	if token == "" {
 		log.Fatal("missing DISCORD_TOKEN")
 	}
-	guildID := os.Getenv("GUILD_ID")
+
+	guildID := os.Getenv("GUILD_ID") // "" en prod (global), ID du serveur en dev
+
+	var osuClient *osu.Client
+	osuClientID := os.Getenv("OSU_CLIENT_ID")
+	osuClientSecret := os.Getenv("OSU_CLIENT_SECRET")
+	if osuClientID != "" && osuClientSecret != "" {
+		osuClient = osu.NewClient(osuClientID, osuClientSecret)
+	} else {
+		log.Println("warning: OSU_CLIENT_ID or OSU_CLIENT_SECRET missing, /osuprofile will be disabled")
+	}
 
 	sess, err := discordgo.New("Bot " + token)
 	if err != nil {
-		fmt.Println("error creating Discord session: ", err)
-		return
+		log.Fatal("error creating discord session:", err)
 	}
 
-	sess.Identify.Intents = discordgo.IntentsAllWithoutPrivileged
+	sess.Identify.Intents = discordgo.IntentsGuilds |
+		discordgo.IntentsGuildMessages |
+		discordgo.IntentsMessageContent
 
-	sess.AddHandler(func(s *discordgo.Session, m *discordgo.MessageCreate) {
-		if m.Author == nil || m.Author.ID == s.State.User.ID {
-			return
-		}
-
-		if strings.ToLower(m.Content) == "quoi" {
-			if _, err := s.ChannelMessageSend(m.ChannelID, "feur"); err != nil {
-				log.Println("error sending message:", err)
-			}
-		}
-	})
+	reg := commands.NewRegistry(osuClient)
 
 	sess.AddHandler(func(s *discordgo.Session, ic *discordgo.InteractionCreate) {
-		commands.Handle(s, ic)
+		reg.Dispatch(s, ic)
 	})
 
-	err = sess.Open()
-	if err != nil {
-		log.Fatal(err)
+	sess.AddHandler(func(s *discordgo.Session, m *discordgo.MessageCreate) {
+		if m.Author == nil || m.Author.Bot {
+			return
+		}
+		if strings.ToLower(m.Content) == "quoi" {
+			_, _ = s.ChannelMessageSend(m.ChannelID, "feur")
+		}
+
+		if m.Content == "oe" {
+			_, _ = s.ChannelMessageSend(m.ChannelID, "oeoeoe")
+		}
+	})
+
+	if err := sess.Open(); err != nil {
+		log.Fatal("error opening session:", err)
 	}
 	defer sess.Close()
 
-	fmt.Println("Bot is online")
-
-	registeredCmds, err := sess.ApplicationCommandBulkOverwrite(sess.State.User.ID, guildID, commands.Definitions())
-	if err != nil {
-		log.Fatalf("Cannot bulk overwrite commands: %v", err)
+	appID := sess.State.User.ID
+	if _, err := sess.ApplicationCommandBulkOverwrite(appID, guildID, reg.Definitions()); err != nil {
+		log.Fatal("error registering commands:", err)
 	}
-	log.Printf("Registered %d commands", len(registeredCmds))
 
-	sc := make(chan os.Signal, 1)
-	signal.Notify(sc, syscall.SIGINT, syscall.SIGTERM, os.Interrupt)
-	<-sc
+	log.Println("Bot is running.")
+	stop := make(chan os.Signal, 1)
+	signal.Notify(stop, syscall.SIGINT, syscall.SIGTERM, os.Interrupt)
+	<-stop
 }
