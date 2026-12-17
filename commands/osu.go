@@ -57,7 +57,7 @@ func (r *Registry) handleOsuprofile(s *discordgo.Session, ic *discordgo.Interact
 		rank = "#" + p.Sprintf("%d", *user.Statistics.GlobalRank)
 	}
 
-	countryRank := "Unranked"
+	countryRank := "#Unranked"
 	if user.Statistics.CountryRank != nil {
 		countryRank = "#" + p.Sprintf("%d", *user.Statistics.CountryRank)
 	}
