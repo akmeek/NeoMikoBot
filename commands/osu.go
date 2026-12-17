@@ -5,6 +5,8 @@ import (
 	"log"
 
 	"github.com/bwmarrin/discordgo"
+	"golang.org/x/text/language"
+	"golang.org/x/text/message"
 )
 
 var osuprofileCommand = &discordgo.ApplicationCommand{
@@ -48,22 +50,63 @@ func (r *Registry) handleOsuprofile(s *discordgo.Session, ic *discordgo.Interact
 		return
 	}
 
+	p := message.NewPrinter(language.English)
 	rank := "Unranked"
 	// si le rank existe bel et bien, on l'affecte a notre variable rank
 	if user.Statistics.GlobalRank != nil {
-		rank = fmt.Sprintf("#%d", *user.Statistics.GlobalRank)
+		rank = "#" + p.Sprintf("%d", *user.Statistics.GlobalRank)
+	}
+
+	countryRank := "Unranked"
+	if user.Statistics.CountryRank != nil {
+		countryRank = "#" + p.Sprintf("%d", *user.Statistics.CountryRank)
+	}
+
+	peakRank := "N/A"
+	peakDate := "Unknown"
+
+	if user.RankHighest != nil {
+		if user.RankHighest.Rank > 0 {
+			peakRank = "#" + p.Sprintf("%d", user.RankHighest.Rank)
+		}
+		if user.RankHighest.UpdatedAt != nil {
+			peakDate = user.RankHighest.UpdatedAt.UTC().Format("02 Jan 2006")
+		}
 	}
 
 	//composition du message avec les stats qu'on affiche
 	msg := fmt.Sprintf(
-		"**%s** (%s) — Rank: **%s** | PP: **%.2f** | Acc: **%.2f%%**",
-		user.Username,
-		user.Country.Code,
-		rank,
-		user.Statistics.PP,
-		user.Statistics.HitAcc,
+		"◉ **Bancho Rank:** %s (%s%s)\n"+
+			"● **Peak rank ** %s **From** %v\n"+
+			"● **Level:** %v **Progress to next level:** %.0f%%\n"+
+			"● **PP:** %v **Acc:** %.2f%%\n"+
+			"● **Playcount:** %v (%v hrs)\n"+
+			"● **Ranks:** SSH `%v` SS `%v` SH `%v` S `%v` A `%v`",
+		rank, user.Country.Code, countryRank,
+		peakRank, peakDate,
+		user.Statistics.Level.Current, user.Statistics.Level.Progress,
+		user.Statistics.PP, user.Statistics.HitAcc,
+		user.Statistics.PlayCount, user.Statistics.PlayTime/3600,
+		user.Statistics.GradeCounts.SSH, user.Statistics.GradeCounts.SS, user.Statistics.GradeCounts.SH, user.Statistics.GradeCounts.S, user.Statistics.GradeCounts.A,
 	)
 
+	embed := &discordgo.MessageEmbed{
+		Color:       0xFF66AA,
+		Description: msg,
+		Author: &discordgo.MessageEmbedAuthor{
+			Name: "osu! Standard Profile for " + user.Username,
+			URL:  fmt.Sprintf("https://osu.ppy.sh/users/%d", user.ID),
+		},
+		Thumbnail: &discordgo.MessageEmbedThumbnail{
+			URL: user.AvatarUrl, // Direct avatar image URL required
+		},
+		Footer: &discordgo.MessageEmbedFooter{
+			Text: "from https://osu.ppy.sh",
+		},
+	}
+
 	//affichage de la réponse finale
-	_, _ = s.InteractionResponseEdit(ic.Interaction, &discordgo.WebhookEdit{Content: &msg})
+	_, err = s.InteractionResponseEdit(ic.Interaction, &discordgo.WebhookEdit{
+		Embeds: &[]*discordgo.MessageEmbed{embed},
+	})
 }

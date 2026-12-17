@@ -18,15 +18,36 @@ type Client struct {
 }
 
 type User struct {
-	Username string `json:"username"`
-	Country  struct {
+	ID        int64  `json:"id"`
+	Username  string `json:"username"`
+	AvatarUrl string `json:"avatar_url"`
+	Country   struct {
 		Code string `json:"code"`
+		Name string `json:"name"`
 	} `json:"country"`
 	Statistics struct {
-		PP         float64 `json:"pp"`
-		GlobalRank *int    `json:"global_rank"`
-		HitAcc     float64 `json:"hit_accuracy"`
+		PP    float64 `json:"pp"`
+		Level struct {
+			Current  int     `json:"current"`
+			Progress float64 `json:"progress"`
+		} `json:"level"`
+		GlobalRank  *int    `json:"global_rank"`
+		HitAcc      float64 `json:"hit_accuracy"`
+		CountryRank *int    `json:"country_rank"`
+		PlayCount   int     `json:"play_count"`
+		PlayTime    int     `json:"play_time"`
+		GradeCounts struct {
+			A   int `json:"a"`
+			S   int `json:"s"`
+			SH  int `json:"sh"`
+			SS  int `json:"ss"`
+			SSH int `json:"ssh"`
+		} `json:"grade_counts"`
 	} `json:"statistics"`
+	RankHighest *struct {
+		Rank      int        `json:"rank"`
+		UpdatedAt *time.Time `json:"updated_at"`
+	} `json:"rank_highest"`
 }
 
 func NewClient(clientID, clientSecret string) *Client {
@@ -37,11 +58,15 @@ func NewClient(clientID, clientSecret string) *Client {
 	}
 }
 
+// obtenir et garder en mémoire un Token d'accès temporaire (token OAuth2) depuis osu pour que le bot puisse prouver se log à l'API v2 sans redemander un token à chaque commande
 func (c *Client) getToken() (string, error) {
+	// vérifier si on a deja un token valide en cache
+	//on ajouter une marge de 30s (add(-30*time.Second)) pour eviter un cas limite si le token expire pile au moment d'une requete
 	if c.token != "" && time.Now().Before(c.expiresAt.Add(-30*time.Second)) {
 		return c.token, nil
 	}
 
+	// préparer les identifiants en JSON
 	body, _ := json.Marshal(map[string]string{
 		"client_id":     c.clientID,
 		"client_secret": c.clientSecret,
@@ -49,6 +74,7 @@ func (c *Client) getToken() (string, error) {
 		"scope":         "public",
 	})
 
+	// preparation et envoi de la requete
 	req, err := http.NewRequest(http.MethodPost, "https://osu.ppy.sh/oauth/token", bytes.NewReader(body))
 	if err != nil {
 		return "", err
@@ -62,6 +88,7 @@ func (c *Client) getToken() (string, error) {
 	}
 	defer resp.Body.Close()
 
+	// verification de la réponse depuis osu
 	if resp.StatusCode != http.StatusOK {
 		raw, _ := io.ReadAll(resp.Body)
 		return "", fmt.Errorf("oauth failed (%d): %s", resp.StatusCode, string(raw))
@@ -75,6 +102,7 @@ func (c *Client) getToken() (string, error) {
 		return "", err
 	}
 
+	// sauvegarde du token et de sa date d'expiration
 	c.token = res.AccessToken
 	c.expiresAt = time.Now().Add(time.Duration(res.ExpiresIn) * time.Second)
 	return c.token, nil
