@@ -18,9 +18,10 @@ type Client struct {
 }
 
 type User struct {
-	ID        int64  `json:"id"`
-	Username  string `json:"username"`
-	AvatarUrl string `json:"avatar_url"`
+	ID        int64      `json:"id"`
+	Username  string     `json:"username"`
+	AvatarUrl string     `json:"avatar_url"`
+	JoinDate  *time.Time `json:"join_date"`
 	Country   struct {
 		Code string `json:"code"`
 		Name string `json:"name"`
@@ -48,6 +49,22 @@ type User struct {
 		Rank      int        `json:"rank"`
 		UpdatedAt *time.Time `json:"updated_at"`
 	} `json:"rank_highest"`
+}
+
+type Beatmapset struct {
+	ID      int64  `json:"id"`
+	Title   string `json:"title"`
+	Artist  string `json:"artist"`
+	Status  string `json:"status"`
+	Creator string `json:"creator"`
+	Covers  struct {
+		Cover   string `json:"cover"`
+		Cover2x string `json:"cover@2x"`
+		Card    string `json:"card"`
+		Card2x  string `json:"card@2x"`
+		List    string `json:"list"`
+		List2x  string `json:"list@2x"`
+	} `json:"covers"`
 }
 
 func NewClient(clientID, clientSecret string) *Client {
@@ -138,4 +155,36 @@ func (c *Client) GetUser(username string) (*User, error) {
 		return nil, err
 	}
 	return &user, nil
+}
+
+func (c *Client) GetMap(mapcode string) (*Beatmapset, error) {
+	token, err := c.getToken()
+	if err != nil {
+		return nil, err
+	}
+
+	url := fmt.Sprintf("https://osu.ppy.sh/api/v2/beatmapsets/%s", mapcode)
+	req, err := http.NewRequest(http.MethodGet, url, nil)
+	if err != nil {
+		return nil, err
+	}
+	req.Header.Set("Authorization", "Bearer "+token)
+	req.Header.Set("Accept", "application/json")
+
+	resp, err := c.httpClient.Do(req)
+	if err != nil {
+		return nil, err
+	}
+	defer resp.Body.Close()
+
+	if resp.StatusCode != http.StatusOK {
+		raw, _ := io.ReadAll(resp.Body)
+		return nil, fmt.Errorf("osu api failed (%d): %s", resp.StatusCode, string(raw))
+	}
+
+	var beatmap Beatmapset
+	if err := json.NewDecoder(resp.Body).Decode(&beatmap); err != nil {
+		return nil, err
+	}
+	return &beatmap, nil
 }

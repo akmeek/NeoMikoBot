@@ -68,6 +68,10 @@ func (r *Registry) entries() []Command {
 			Definition: osuprofileCommand,
 			Handler:    r.handleOsuprofile,
 		},
+		{
+			Definition: osumapCommand,
+			Handler:    r.handleOsumap,
+		},
 	}
 }
 
