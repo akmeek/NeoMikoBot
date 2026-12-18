@@ -59,6 +59,10 @@ func main() {
 		if m.Content == "oe" {
 			_, _ = s.ChannelMessageSend(m.ChannelID, "oeoeoe")
 		}
+
+		if m.Content == "6" {
+			_, _ = s.ChannelMessageSend(m.ChannelID, "7")
+		}
 	})
 
 	if err := sess.Open(); err != nil {
