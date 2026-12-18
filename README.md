@@ -11,7 +11,7 @@ Everything I'm doing here is to practice by myself.
 |/roll|Roll a dice.|
 |/osuprofile|Displays osu! profile with basic statisftics from a named player.|
 
-# Random (fun) features
+# Random features
 
 -Answers to certain keywords.
 
@@ -21,7 +21,7 @@ Everything I'm doing here is to practice by myself.
 |quoi|feur|
 
 
-#TODO
+# TODO
 
 - Adding/removing roles from reactions
 - Play youtube audios in a voice chat (Basiclly a music bot)
