@@ -52,12 +52,17 @@ type User struct {
 }
 
 type Beatmapset struct {
-	ID      int64  `json:"id"`
-	Title   string `json:"title"`
-	Artist  string `json:"artist"`
-	Status  string `json:"status"`
-	Creator string `json:"creator"`
-	Covers  struct {
+	ID          int64      `json:"id"`
+	Title       string     `json:"title"`
+	Artist      string     `json:"artist"`
+	Status      string     `json:"status"`
+	Creator     string     `json:"creator"`
+	BPM         float64    `json:"bpm"`
+	Video       bool       `json:"video"`
+	RankedDate  *time.Time `json:"ranked_date"`
+	LastUpdated *time.Time `json:"last_updated"`
+	Beatmaps    []Beatmap  `json:"beatmaps"` //contient toutes les diffs
+	Covers      struct {
 		Cover   string `json:"cover"`
 		Cover2x string `json:"cover@2x"`
 		Card    string `json:"card"`
@@ -65,6 +70,15 @@ type Beatmapset struct {
 		List    string `json:"list"`
 		List2x  string `json:"list@2x"`
 	} `json:"covers"`
+}
+
+type Beatmap struct {
+	ID               int64   `json:"id"`
+	Version          string  `json:"version"`
+	DifficultyRating float64 `json:"difficulty_rating"`
+	Mode             string  `json:"mode"`
+	TotalLength      int     `json:"total_length"`
+	HitLength        int     `json:"hit_length"`
 }
 
 func NewClient(clientID, clientSecret string) *Client {

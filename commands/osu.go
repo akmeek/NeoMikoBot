@@ -2,9 +2,13 @@ package commands
 
 import (
 	"fmt"
+	"go-discord-bot/osu"
 	"log"
+	"sort"
+	"strings"
 
 	"github.com/bwmarrin/discordgo"
+	"golang.org/x/text/cases"
 	"golang.org/x/text/language"
 	"golang.org/x/text/message"
 )
@@ -131,6 +135,23 @@ func (r *Registry) handleOsuprofile(s *discordgo.Session, ic *discordgo.Interact
 	})
 }
 
+func statusColor(status string) int {
+	switch strings.ToLower(status) {
+	case "ranked", "approved":
+		return 0xFF66AA
+	case "loved":
+		return 0xA855F7
+	case "qualified":
+		return 0x38BDF8
+	case "pending", "wip":
+		return 0xFACC15
+	case "graveyard":
+		return 0x6B7280
+	default:
+		return 0x2B2D31
+	}
+}
+
 func (r *Registry) handleOsumap(s *discordgo.Session, ic *discordgo.InteractionCreate) {
 	if r.osuClient == nil {
 		_ = s.InteractionRespond(ic.Interaction, &discordgo.InteractionResponse{
@@ -149,7 +170,7 @@ func (r *Registry) handleOsumap(s *discordgo.Session, ic *discordgo.InteractionC
 		Type: discordgo.InteractionResponseDeferredChannelMessageWithSource,
 	})
 
-	beatmap, err := r.osuClient.GetMap(mapid)
+	beatmapset, err := r.osuClient.GetMap(mapid)
 	if err != nil {
 		log.Println("osu GetMap error:", err)
 		msg := fmt.Sprintf("Beatmapset `%s` not found.", mapid)
@@ -157,29 +178,82 @@ func (r *Registry) handleOsumap(s *discordgo.Session, ic *discordgo.InteractionC
 		return
 	}
 
+	duration := "N/A"
+	if len(beatmapset.Beatmaps) > 0 {
+		total := beatmapset.Beatmaps[0].TotalLength
+		duration = fmt.Sprintf("%d:%02d", total/60, total%60)
+	}
+
+	// BPM (%g affiche "200" au lieu de "200.00", et garde les décimales si besoin ex. "172.5")
+	bpm := fmt.Sprintf("%g", beatmapset.BPM)
+
+	caser := cases.Title(language.English)
+	statusupper := caser.String(beatmapset.Status)
+
+	downloadURL := fmt.Sprintf("https://osu.ppy.sh/d/%d", beatmapset.ID)
+	btctURL := fmt.Sprintf("https://beatconnect.io/b/%d", beatmapset.ID)
+
+	downloadLinks := fmt.Sprintf("[osu](%s)", downloadURL)
+	if beatmapset.Video {
+		downloadLinks += fmt.Sprintf(" | [novid](%s?noVideo=1)", downloadURL)
+	}
+	downloadLinks += fmt.Sprintf(" | [btct](%s)", btctURL)
+
 	msg := fmt.Sprintf(
-		"◉ **Map name:** %s\n"+
-			"● **Mapped by** %v\n"+
-			"● **Artist:** %v\n"+
-			"● **Status:** %v",
-		beatmap.Title,
-		beatmap.Creator,
-		beatmap.Artist,
-		beatmap.Status,
+		"**Length:** %v **BPM:** %s\n"+
+			"**Download:** %s",
+		duration, bpm,
+		downloadLinks,
 	)
 
-	embed := &discordgo.MessageEmbed{
-		Color:       0xFF66AA,
-		Description: msg,
-		Author: &discordgo.MessageEmbedAuthor{
-			Name: beatmap.Title,
-			URL:  fmt.Sprintf("https://osu.ppy.sh/beatmapsets/%d", beatmap.ID),
+	footermsg := fmt.Sprintf(
+		"%s",
+		statusupper,
+	)
+	if (beatmapset.Status == "ranked" || beatmapset.Status == "approved" || beatmapset.Status == "loved") && beatmapset.RankedDate != nil {
+		footermsg += fmt.Sprintf(" | %s", beatmapset.RankedDate.UTC().Format("02 Jan 2006"))
+	} else {
+		footermsg += fmt.Sprintf(" | last updated %s", beatmapset.LastUpdated.UTC().Format("02 Jan 2006"))
+	}
+
+	//difficulties listing
+	diffs := make([]osu.Beatmap, len(beatmapset.Beatmaps))
+
+	copy(diffs, beatmapset.Beatmaps)
+
+	sort.Slice(diffs, func(i, j int) bool {
+		if diffs[i].DifficultyRating == diffs[j].DifficultyRating {
+			return diffs[i].Version < diffs[j].Version
+		}
+		return diffs[i].DifficultyRating < diffs[j].DifficultyRating
+	})
+
+	var b strings.Builder
+	for _, d := range diffs {
+		fmt.Fprintf(&b, "• **%.2f★** — [%s](https://osu.ppy.sh/b/%d)\n", d.DifficultyRating, d.Version, d.ID)
+	}
+
+	fields := []*discordgo.MessageEmbedField{
+		{
+			Name:   fmt.Sprintf("Difficulties (%d)", len(diffs)),
+			Value:  b.String(),
+			Inline: false,
 		},
+	}
+
+	embed := &discordgo.MessageEmbed{
+		Author: &discordgo.MessageEmbedAuthor{
+			Name: fmt.Sprintf("%s - %s by %s", beatmapset.Artist, beatmapset.Title, beatmapset.Creator),
+			URL:  fmt.Sprintf("https://osu.ppy.sh/beatmapsets/%d", beatmapset.ID),
+		},
+		Description: msg,
+		Color:       statusColor(beatmapset.Status),
+		Fields:      fields,
 		Image: &discordgo.MessageEmbedImage{
-			URL: beatmap.Covers.Cover,
+			URL: beatmapset.Covers.Cover,
 		},
 		Footer: &discordgo.MessageEmbedFooter{
-			Text: "from https://osu.ppy.sh",
+			Text: footermsg,
 		},
 	}
 
