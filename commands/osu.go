@@ -152,6 +152,31 @@ func statusColor(status string) int {
 	}
 }
 
+func diffEmoji(sr float64) string {
+	switch {
+	case sr < 1.0:
+		return "<:stars_00:1583974833606107318>"
+	case sr < 2.0:
+		return "<:stars_10:1583974868599177327>"
+	case sr < 3.0:
+		return "<:stars_20:1583974972873904299>"
+	case sr < 4.0:
+		return "<:stars_30:1583975117782909078>"
+	case sr < 5.0:
+		return "<:stars_40:1583975187085266954>"
+	case sr < 6.0:
+		return "<:stars_50:1583975234762051654>"
+	case sr < 7.0:
+		return "<:stars_60:1583975273349775381>"
+	case sr < 8.0:
+		return "<:stars_70:1583975321798180894>"
+	case sr < 9.0:
+		return "<:stars_80:1583975363766124554>"
+	default:
+		return "<:stars_90:1583975405029826560>"
+	}
+}
+
 func (r *Registry) handleOsumap(s *discordgo.Session, ic *discordgo.InteractionCreate) {
 	if r.osuClient == nil {
 		_ = s.InteractionRespond(ic.Interaction, &discordgo.InteractionResponse{
@@ -230,12 +255,13 @@ func (r *Registry) handleOsumap(s *discordgo.Session, ic *discordgo.InteractionC
 
 	var b strings.Builder
 	for _, d := range diffs {
-		fmt.Fprintf(&b, "• **%.2f★** — [%s](https://osu.ppy.sh/b/%d)\n", d.DifficultyRating, d.Version, d.ID)
+		fmt.Fprintf(&b, "%s **%.2f★** — [%s](https://osu.ppy.sh/b/%d)\n", diffEmoji(d.DifficultyRating), d.DifficultyRating, d.Version, d.ID)
 	}
 
 	fields := []*discordgo.MessageEmbedField{
 		{
-			Name:   fmt.Sprintf("Difficulties (%d)", len(diffs)),
+			Name: fmt.Sprintf("Difficulties (%d)", len(diffs)),
+
 			Value:  b.String(),
 			Inline: false,
 		},
