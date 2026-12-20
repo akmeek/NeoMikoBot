@@ -26,7 +26,15 @@ Everything I'm doing here is to practice by myself.
 
 - Adding/removing roles from reactions
 - Play youtube audios in a voice chat (Basically a music bot)
-- More osu! commands (beatmap lookup, pp estimations, recent plays, top plays and more ...)
+- More osu! commands
+    - Daily Challenge
+    - Show recent score
+    - Show top scores of a profile
+    - Compare a score with yours
+    - Link a discord user to its osu! account
+- Reddit posts fetch
+    -
 
 ## Credits / Assets
-- osu! difficulty icons by [hiderikzki](https://github.com/hiderikzki/osu-difficulty-icons) (GPL-3.0)
+- osu! difficulty icons by [hiderikzki](https://github.com/hiderikzki/osu-difficulty-icons)
+- osu! commands are inspired by [owo-bot](https://github.com/AznStevy/owo-bot) *I took example of the visual of their commands, not the actual code.*
