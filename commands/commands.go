@@ -72,6 +72,12 @@ func (r *Registry) entries() []Command {
 			Definition: osumapCommand,
 			Handler:    r.handleOsumap,
 		},
+		{
+			Definition: xivcreateeventCommand,
+			Handler: func(s *discordgo.Session, ic *discordgo.InteractionCreate) {
+				handleXivcreateevent(s, ic)
+			},
+		},
 	}
 }
 

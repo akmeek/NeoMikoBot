@@ -33,7 +33,9 @@ Everything I'm doing here is to practice by myself.
     - Compare a score with yours
     - Link a discord user to its osu! account
 - Reddit posts fetch
-    -
+    - Displaying a random post from a subreddit from a command (mostly from a private joke)
+- FFXIV commands
+    - Raid/Event planner
 
 ## Credits / Assets
 - osu! difficulty icons by [hiderikzki](https://github.com/hiderikzki/osu-difficulty-icons)
