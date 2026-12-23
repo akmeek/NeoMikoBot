@@ -3,6 +3,8 @@ My first discord bot, I used to have it since 2016 but I never did anything with
 
 Everything I'm doing here is to practice by myself.
 
+Sometimes when I struggle with some concept or other stuff, I tend to put in comment for myself what the following codes actually does, it usually appear in French or English.
+
 # Commands added
 
 | Command   | Action |
