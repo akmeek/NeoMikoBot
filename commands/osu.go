@@ -32,8 +32,8 @@ var osumapCommand = &discordgo.ApplicationCommand{
 	Options: []*discordgo.ApplicationCommandOption{
 		{
 			Type:        discordgo.ApplicationCommandOptionString,
-			Name:        "mapid",
-			Description: "Beatmapset ID",
+			Name:        "link",
+			Description: "Link of the map",
 			Required:    true,
 		},
 	},
@@ -177,41 +177,23 @@ func diffEmoji(sr float64) string {
 	}
 }
 
-func (r *Registry) handleOsumap(s *discordgo.Session, ic *discordgo.InteractionCreate) {
-	if r.osuClient == nil {
-		_ = s.InteractionRespond(ic.Interaction, &discordgo.InteractionResponse{
-			Type: discordgo.InteractionResponseChannelMessageWithSource,
-			Data: &discordgo.InteractionResponseData{
-				Content: "osu! client is not configured.",
-				Flags:   discordgo.MessageFlagsEphemeral,
-			},
-		})
-		return
+func findBeatmap(beatmaps []osu.Beatmap, targetID int64) (osu.Beatmap, bool) {
+	for _, b := range beatmaps {
+		if b.ID == targetID {
+			return b, true
+		}
 	}
+	return osu.Beatmap{}, false
+}
 
-	mapid := ic.ApplicationCommandData().Options[0].StringValue()
-
-	_ = s.InteractionRespond(ic.Interaction, &discordgo.InteractionResponse{
-		Type: discordgo.InteractionResponseDeferredChannelMessageWithSource,
-	})
-
-	beatmapset, err := r.osuClient.GetMap(mapid)
-	if err != nil {
-		log.Println("osu GetMap error:", err)
-		msg := fmt.Sprintf("Beatmapset `%s` not found.", mapid)
-		_, _ = s.InteractionResponseEdit(ic.Interaction, &discordgo.WebhookEdit{Content: &msg})
-		return
-	}
-
+func buildBeatmapsetEmbed(beatmapset *osu.Beatmapset) *discordgo.MessageEmbed {
 	duration := "N/A"
 	if len(beatmapset.Beatmaps) > 0 {
 		total := beatmapset.Beatmaps[0].TotalLength
 		duration = fmt.Sprintf("%d:%02d", total/60, total%60)
 	}
 
-	// BPM (%g affiche "200" au lieu de "200.00", et garde les décimales si besoin ex. "172.5")
 	bpm := fmt.Sprintf("%g", beatmapset.BPM)
-
 	caser := cases.Title(language.English)
 	statusupper := caser.String(beatmapset.Status)
 
@@ -227,25 +209,18 @@ func (r *Registry) handleOsumap(s *discordgo.Session, ic *discordgo.InteractionC
 	msg := fmt.Sprintf(
 		"**Length:** %v **BPM:** %s\n"+
 			"**Download:** %s",
-		duration, bpm,
-		downloadLinks,
+		duration, bpm, downloadLinks,
 	)
 
-	footermsg := fmt.Sprintf(
-		"%s",
-		statusupper,
-	)
+	footermsg := statusupper
 	if (beatmapset.Status == "ranked" || beatmapset.Status == "approved" || beatmapset.Status == "loved") && beatmapset.RankedDate != nil {
 		footermsg += fmt.Sprintf(" | %s", beatmapset.RankedDate.UTC().Format("02 Jan 2006"))
 	} else {
 		footermsg += fmt.Sprintf(" | last updated %s", beatmapset.LastUpdated.UTC().Format("02 Jan 2006"))
 	}
 
-	//difficulties listing
 	diffs := make([]osu.Beatmap, len(beatmapset.Beatmaps))
-
 	copy(diffs, beatmapset.Beatmaps)
-
 	sort.Slice(diffs, func(i, j int) bool {
 		if diffs[i].DifficultyRating == diffs[j].DifficultyRating {
 			return diffs[i].Version < diffs[j].Version
@@ -258,23 +233,20 @@ func (r *Registry) handleOsumap(s *discordgo.Session, ic *discordgo.InteractionC
 		fmt.Fprintf(&b, "%s **%.2f★** — [%s](https://osu.ppy.sh/b/%d)\n", diffEmoji(d.DifficultyRating), d.DifficultyRating, d.Version, d.ID)
 	}
 
-	fields := []*discordgo.MessageEmbedField{
-		{
-			Name: fmt.Sprintf("Difficulties (%d)", len(diffs)),
-
-			Value:  b.String(),
-			Inline: false,
-		},
-	}
-
-	embed := &discordgo.MessageEmbed{
+	return &discordgo.MessageEmbed{
 		Author: &discordgo.MessageEmbedAuthor{
 			Name: fmt.Sprintf("%s - %s by %s", beatmapset.Artist, beatmapset.Title, beatmapset.Creator),
 			URL:  fmt.Sprintf("https://osu.ppy.sh/beatmapsets/%d", beatmapset.ID),
 		},
 		Description: msg,
 		Color:       statusColor(beatmapset.Status),
-		Fields:      fields,
+		Fields: []*discordgo.MessageEmbedField{
+			{
+				Name:   fmt.Sprintf("Difficulties (%d)", len(diffs)),
+				Value:  b.String(),
+				Inline: false,
+			},
+		},
 		Image: &discordgo.MessageEmbedImage{
 			URL: beatmapset.Covers.Cover,
 		},
@@ -282,9 +254,132 @@ func (r *Registry) handleOsumap(s *discordgo.Session, ic *discordgo.InteractionC
 			Text: footermsg,
 		},
 	}
+}
+
+func buildBeatmapEmbed(beatmapset *osu.Beatmapset, d osu.Beatmap) *discordgo.MessageEmbed {
+	bpm := d.BPM
+	if bpm == 0 {
+		bpm = beatmapset.BPM
+	}
+
+	od := d.OD
+	if od == 0 {
+		od = d.Accuracy
+	}
+
+	total := d.TotalLength
+	if total == 0 && len(beatmapset.Beatmaps) > 0 {
+		total = beatmapset.Beatmaps[0].TotalLength
+	}
+	duration := fmt.Sprintf("%d:%02d", total/60, total%60)
+
+	downloadURL := fmt.Sprintf("https://osu.ppy.sh/d/%d", beatmapset.ID)
+	btctURL := fmt.Sprintf("https://beatconnect.io/b/%d", beatmapset.ID)
+	downloadLinks := fmt.Sprintf("[osu](%s)", downloadURL)
+	if beatmapset.Video {
+		downloadLinks += fmt.Sprintf(" | [novid](%s?noVideo=1)", downloadURL)
+	}
+	downloadLinks += fmt.Sprintf(" | [btct](%s)", btctURL)
+
+	caser := cases.Title(language.English)
+	footermsg := caser.String(beatmapset.Status)
+	if (beatmapset.Status == "ranked" || beatmapset.Status == "approved" || beatmapset.Status == "loved") && beatmapset.RankedDate != nil {
+		footermsg += fmt.Sprintf(" | %s", beatmapset.RankedDate.UTC().Format("02 Jan 2006"))
+	} else {
+		footermsg += fmt.Sprintf(" | last updated %s", beatmapset.LastUpdated.UTC().Format("02 Jan 2006"))
+	}
+
+	desc := strings.Join([]string{
+		fmt.Sprintf("**Length:** %s **BPM:** %g", duration, bpm),
+		fmt.Sprintf("**Download:** %s\n", downloadLinks),
+		fmt.Sprintf("%s __%s__", diffEmoji(d.DifficultyRating), d.Version),
+		fmt.Sprintf("● Difficulty: **%.2f★** | **Max Combo:** %dx", d.DifficultyRating, d.MaxCombo),
+		fmt.Sprintf("● **CS:** %.1f | **AR:** %.1f | **OD:** %.1f | **HP:** %.1f", d.CS, d.AR, od, d.Drain),
+	}, "\n")
+
+	mode := d.Mode
+	if mode == "" {
+		mode = "osu"
+	}
+
+	return &discordgo.MessageEmbed{
+		Author: &discordgo.MessageEmbedAuthor{
+			Name: fmt.Sprintf("%s - %s by %s", beatmapset.Artist, beatmapset.Title, beatmapset.Creator),
+			URL:  fmt.Sprintf("https://osu.ppy.sh/beatmapsets/%d#%s/%d", beatmapset.ID, mode, d.ID),
+		},
+		Description: desc,
+		Color:       statusColor(beatmapset.Status),
+		Image: &discordgo.MessageEmbedImage{
+			URL: beatmapset.Covers.Cover,
+		},
+		Footer: &discordgo.MessageEmbedFooter{
+			Text: footermsg,
+		},
+	}
+}
+
+func (r *Registry) handleOsumap(s *discordgo.Session, ic *discordgo.InteractionCreate) {
+	if r.osuClient == nil {
+		_ = s.InteractionRespond(ic.Interaction, &discordgo.InteractionResponse{
+			Type: discordgo.InteractionResponseChannelMessageWithSource,
+			Data: &discordgo.InteractionResponseData{
+				Content: "osu! client is not configured.",
+				Flags:   discordgo.MessageFlagsEphemeral,
+			},
+		})
+		return
+	}
+
+	// Defer tout de suite pour éviter le timeout des 3s pendant les appels API
+	_ = s.InteractionRespond(ic.Interaction, &discordgo.InteractionResponse{
+		Type: discordgo.InteractionResponseDeferredChannelMessageWithSource,
+	})
+
+	editError := func(text string) {
+		_, _ = s.InteractionResponseEdit(ic.Interaction, &discordgo.WebhookEdit{
+			Content: &text,
+		})
+	}
+
+	query := ic.ApplicationCommandData().Options[0].StringValue()
+
+	parsed, err := osu.ParseMapInput(query)
+	if err != nil {
+		editError("Invalid osu! beatmap ID or URL.")
+		return
+	}
+
+	if parsed.BeatmapsetID == 0 && parsed.BeatmapID != 0 {
+		bm, err := r.osuClient.GetMap(fmt.Sprint(parsed.BeatmapID))
+		if err != nil {
+			log.Println("osu GetMap error:", err)
+			editError(fmt.Sprintf("Beatmap `%d` not found.", parsed.BeatmapID))
+			return
+		}
+		parsed.BeatmapsetID = bm.ID
+	}
+
+	beatmapset, err := r.osuClient.GetMap(fmt.Sprint(parsed.BeatmapsetID))
+	if err != nil {
+		log.Println("osu GetBeatmapsetExtended error:", err)
+		editError(fmt.Sprintf("Beatmapset `%d` not found.", parsed.BeatmapsetID))
+		return
+	}
+
+	var embed *discordgo.MessageEmbed
+	if parsed.BeatmapID != 0 {
+		if diff, ok := findBeatmap(beatmapset.Beatmaps, parsed.BeatmapID); ok {
+			embed = buildBeatmapEmbed(beatmapset, diff)
+		}
+	}
+	if embed == nil {
+		embed = buildBeatmapsetEmbed(beatmapset)
+	}
 
 	_, err = s.InteractionResponseEdit(ic.Interaction, &discordgo.WebhookEdit{
 		Embeds: &[]*discordgo.MessageEmbed{embed},
 	})
-
+	if err != nil {
+		log.Println("InteractionResponseEdit error:", err)
+	}
 }

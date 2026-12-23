@@ -6,6 +6,10 @@ import (
 	"fmt"
 	"io"
 	"net/http"
+	"net/url"
+	"regexp"
+	"strconv"
+	"strings"
 	"time"
 )
 
@@ -74,11 +78,18 @@ type Beatmapset struct {
 
 type Beatmap struct {
 	ID               int64   `json:"id"`
+	BeatmapsetID     int64   `json:"beatmapset_id"`
 	Version          string  `json:"version"`
-	DifficultyRating float64 `json:"difficulty_rating"`
 	Mode             string  `json:"mode"`
+	DifficultyRating float64 `json:"difficulty_rating"`
 	TotalLength      int     `json:"total_length"`
-	HitLength        int     `json:"hit_length"`
+	BPM              float64 `json:"bpm"`
+	CS               float64 `json:"cs"`
+	AR               float64 `json:"ar"`
+	OD               float64 `json:"od"`
+	Accuracy         float64 `json:"accuracy"`
+	Drain            float64 `json:"drain"`
+	MaxCombo         int     `json:"max_combo"`
 }
 
 func NewClient(clientID, clientSecret string) *Client {
@@ -201,4 +212,61 @@ func (c *Client) GetMap(mapcode string) (*Beatmapset, error) {
 		return nil, err
 	}
 	return &beatmap, nil
+}
+
+type MapInput struct {
+	BeatmapsetID int64
+	BeatmapID    int64
+	Mode         string
+}
+
+var (
+	digitsOnlyRE  = regexp.MustCompile(`^\d+$`)
+	beatmapsetRE  = regexp.MustCompile(`^/beatmapsets/(\d+)/?$`)
+	legacyBeatmap = regexp.MustCompile(`^/(?:b|beatmaps)/(\d+)/?$`)
+	fragmentRE    = regexp.MustCompile(`^/?(osu|taiko|fruits|mania)/(\d+)$`)
+)
+
+func ParseMapInput(raw string) (MapInput, error) {
+	input := strings.TrimSpace(raw)
+	if input == "" {
+		return MapInput{}, fmt.Errorf("empty input")
+	}
+
+	//cas 1: ID -> on traite comme un beatmapsetID
+	if digitsOnlyRE.MatchString(input) {
+		id, err := strconv.ParseInt(input, 10, 64)
+		if err != nil {
+			return MapInput{}, err
+		}
+		return MapInput{BeatmapsetID: id}, nil
+	}
+
+	//cas 2: URL
+	u, err := url.Parse(input)
+	if err != nil || (u.Host != "" && !strings.HasSuffix(u.Host, "osu.ppy.sh")) {
+		return MapInput{}, fmt.Errorf("unsupported osu! URL")
+	}
+
+	if m := beatmapsetRE.FindStringSubmatch(u.Path); len(m) == 2 {
+		setID, _ := strconv.ParseInt(m[1], 10, 64)
+		res := MapInput{BeatmapsetID: setID}
+
+		//optionnel: #osu/2036340
+		if u.Fragment != "" {
+			if fm := fragmentRE.FindStringSubmatch(u.Fragment); len(fm) == 3 {
+				bmID, _ := strconv.ParseInt(fm[2], 10, 64)
+				res.Mode = fm[1]
+				res.BeatmapID = bmID
+			}
+		}
+		return res, nil
+	}
+
+	if m := legacyBeatmap.FindStringSubmatch(u.Path); len(m) == 2 {
+		bmID, _ := strconv.ParseInt(m[1], 10, 64)
+		return MapInput{BeatmapID: bmID}, nil
+	}
+
+	return MapInput{}, fmt.Errorf("unrecognized osu! map format")
 }
