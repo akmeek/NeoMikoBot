@@ -42,7 +42,12 @@ func main() {
 		discordgo.IntentsGuildMessages |
 		discordgo.IntentsMessageContent
 
-	reg := commands.NewRegistry(osuClient)
+	osuLinks, err := osu.NewLinkStore("data/osu_links.json")
+	if err != nil {
+		log.Fatal("osu link store:", err)
+	}
+
+	reg := commands.NewRegistry(osuClient, osuLinks)
 
 	sess.AddHandler(func(s *discordgo.Session, ic *discordgo.InteractionCreate) {
 		reg.Dispatch(s, ic)

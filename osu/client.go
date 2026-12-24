@@ -3,13 +3,17 @@ package osu
 import (
 	"bytes"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"net/http"
 	"net/url"
+	"os"
+	"path/filepath"
 	"regexp"
 	"strconv"
 	"strings"
+	"sync"
 	"time"
 )
 
@@ -269,4 +273,78 @@ func ParseMapInput(raw string) (MapInput, error) {
 	}
 
 	return MapInput{}, fmt.Errorf("unrecognized osu! map format")
+}
+
+var ErrNotLinked = errors.New("osu account not linked")
+
+type UserLink struct {
+	OsuUsername string    `json:"osu_username"`
+	OsuUserID   int64     `json:"osu_user_id,omitempty"`
+	UpdatedAt   time.Time `json:"updated_at"`
+}
+
+type LinkStore struct {
+	mu    sync.RWMutex
+	path  string
+	users map[string]UserLink //clé: user ID
+}
+
+func NewLinkStore(path string) (*LinkStore, error) {
+	s := &LinkStore{
+		path:  path,
+		users: make(map[string]UserLink),
+	}
+	if err := s.load(); err != nil && !errors.Is(err, os.ErrNotExist) {
+		return nil, err
+	}
+	return s, nil
+}
+
+func (s *LinkStore) load() error {
+	data, err := os.ReadFile(s.path)
+	if err != nil {
+		return err
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return json.Unmarshal(data, &s.users)
+}
+
+func (s *LinkStore) saveLocked() error {
+	if err := os.MkdirAll(filepath.Dir(s.path), 0o755); err != nil {
+		return err
+	}
+	data, err := json.MarshalIndent(s.users, "", "  ")
+	if err != nil {
+		return err
+	}
+	return os.WriteFile(s.path, data, 0o644)
+}
+
+func (s *LinkStore) Set(discordID, osuUsername string, osuUserID int64) error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+
+	s.users[discordID] = UserLink{
+		OsuUsername: strings.TrimSpace(osuUsername),
+		OsuUserID:   osuUserID,
+		UpdatedAt:   time.Now().UTC(),
+	}
+	return s.saveLocked()
+}
+
+func (s *LinkStore) Get(discordID string) (UserLink, bool) {
+	s.mu.RLock()
+	defer s.mu.RUnlock()
+
+	link, ok := s.users[discordID]
+	return link, ok
+}
+
+func (s *LinkStore) Delete(discordID string) error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+
+	delete(s.users, discordID)
+	return s.saveLocked()
 }

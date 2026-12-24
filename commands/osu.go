@@ -39,100 +39,29 @@ var osumapCommand = &discordgo.ApplicationCommand{
 	},
 }
 
-func (r *Registry) handleOsuprofile(s *discordgo.Session, ic *discordgo.InteractionCreate) {
-	if r.osuClient == nil {
-		_ = s.InteractionRespond(ic.Interaction, &discordgo.InteractionResponse{
-			Type: discordgo.InteractionResponseChannelMessageWithSource,
-			Data: &discordgo.InteractionResponseData{
-				Content: "osu! client is not configured.",
-				Flags:   discordgo.MessageFlagsEphemeral,
+var osulinkCommand = &discordgo.ApplicationCommand{
+	Name:        "osulink",
+	Description: "Link or unlink your osu! account.",
+	Options: []*discordgo.ApplicationCommandOption{
+		{
+			Name:        "set",
+			Description: "Link your osu! username.",
+			Type:        discordgo.ApplicationCommandOptionSubCommand,
+			Options: []*discordgo.ApplicationCommandOption{
+				{
+					Name:        "username",
+					Description: "Your osu! username.",
+					Type:        discordgo.ApplicationCommandOptionString,
+					Required:    true,
+				},
 			},
-		})
-		return
-	}
-
-	//récupère la valeur saisie par l'utilisateur
-	username := ic.ApplicationCommandData().Options[0].StringValue()
-
-	// Indique à Discord qu'on réfléchit pendant l'appel réseau
-	_ = s.InteractionRespond(ic.Interaction, &discordgo.InteractionResponse{
-		Type: discordgo.InteractionResponseDeferredChannelMessageWithSource,
-	})
-
-	user, err := r.osuClient.GetUser(username)
-	if err != nil {
-		log.Println("osu GetUser error:", err)
-		msg := fmt.Sprintf("Player `%s` not found.", username)
-		_, _ = s.InteractionResponseEdit(ic.Interaction, &discordgo.WebhookEdit{Content: &msg})
-		return
-	}
-
-	p := message.NewPrinter(language.English)
-	rank := "Unranked"
-	// si le rank existe bel et bien, on l'affecte a notre variable rank
-	if user.Statistics.GlobalRank != nil {
-		rank = "#" + p.Sprintf("%d", *user.Statistics.GlobalRank)
-	}
-
-	countryRank := "#Unranked"
-	if user.Statistics.CountryRank != nil {
-		countryRank = "#" + p.Sprintf("%d", *user.Statistics.CountryRank)
-	}
-
-	peakRank := "N/A"
-	peakDate := "Unknown"
-	joinDate := "Unknown"
-
-	if user.RankHighest != nil {
-		if user.RankHighest.Rank > 0 {
-			peakRank = "#" + p.Sprintf("%d", user.RankHighest.Rank)
-		}
-		if user.RankHighest.UpdatedAt != nil {
-			peakDate = user.RankHighest.UpdatedAt.UTC().Format("02 Jan 2006")
-		}
-	}
-
-	if user.JoinDate != nil {
-		joinDate = user.JoinDate.UTC().Format("02 Jan 2006")
-	}
-
-	//composition du message avec les stats qu'on affiche
-	msg := fmt.Sprintf(
-		"◉ **Bancho Rank:** %s (%s%s)\n"+
-			"● **Date joined:** %v\n"+
-			"● **Peak rank: ** %s **From:** %v\n"+
-			"● **Level:** %v **Progress to next level:** %.0f%%\n"+
-			"● **PP:** %v **Acc:** %.2f%%\n"+
-			"● **Playcount:** %v (%v hrs)\n"+
-			"● **Ranks:** SSH `%v` SS `%v` SH `%v` S `%v` A `%v`",
-		rank, user.Country.Code, countryRank,
-		joinDate,
-		peakRank, peakDate,
-		user.Statistics.Level.Current, user.Statistics.Level.Progress,
-		user.Statistics.PP, user.Statistics.HitAcc,
-		user.Statistics.PlayCount, user.Statistics.PlayTime/3600,
-		user.Statistics.GradeCounts.SSH, user.Statistics.GradeCounts.SS, user.Statistics.GradeCounts.SH, user.Statistics.GradeCounts.S, user.Statistics.GradeCounts.A,
-	)
-
-	embed := &discordgo.MessageEmbed{
-		Color:       0xFF66AA,
-		Description: msg,
-		Author: &discordgo.MessageEmbedAuthor{
-			Name: "osu! Standard Profile for " + user.Username,
-			URL:  fmt.Sprintf("https://osu.ppy.sh/users/%d", user.ID),
 		},
-		Thumbnail: &discordgo.MessageEmbedThumbnail{
-			URL: user.AvatarUrl,
+		{
+			Name:        "remove",
+			Description: "Remove your linked osu! account.",
+			Type:        discordgo.ApplicationCommandOptionSubCommand,
 		},
-		Footer: &discordgo.MessageEmbedFooter{
-			Text: "from https://osu.ppy.sh",
-		},
-	}
-
-	//affichage de la réponse finale
-	_, err = s.InteractionResponseEdit(ic.Interaction, &discordgo.WebhookEdit{
-		Embeds: &[]*discordgo.MessageEmbed{embed},
-	})
+	},
 }
 
 func statusColor(status string) int {
@@ -318,6 +247,102 @@ func buildBeatmapEmbed(beatmapset *osu.Beatmapset, d osu.Beatmap) *discordgo.Mes
 	}
 }
 
+func (r *Registry) handleOsuprofile(s *discordgo.Session, ic *discordgo.InteractionCreate) {
+	if r.osuClient == nil {
+		_ = s.InteractionRespond(ic.Interaction, &discordgo.InteractionResponse{
+			Type: discordgo.InteractionResponseChannelMessageWithSource,
+			Data: &discordgo.InteractionResponseData{
+				Content: "osu! client is not configured.",
+				Flags:   discordgo.MessageFlagsEphemeral,
+			},
+		})
+		return
+	}
+
+	//récupère la valeur saisie par l'utilisateur
+	username := ic.ApplicationCommandData().Options[0].StringValue()
+
+	// Indique à Discord qu'on réfléchit pendant l'appel réseau
+	_ = s.InteractionRespond(ic.Interaction, &discordgo.InteractionResponse{
+		Type: discordgo.InteractionResponseDeferredChannelMessageWithSource,
+	})
+
+	user, err := r.osuClient.GetUser(username)
+	if err != nil {
+		log.Println("osu GetUser error:", err)
+		msg := fmt.Sprintf("Player `%s` not found.", username)
+		_, _ = s.InteractionResponseEdit(ic.Interaction, &discordgo.WebhookEdit{Content: &msg})
+		return
+	}
+
+	p := message.NewPrinter(language.English)
+	rank := "Unranked"
+	// si le rank existe bel et bien, on l'affecte a notre variable rank
+	if user.Statistics.GlobalRank != nil {
+		rank = "#" + p.Sprintf("%d", *user.Statistics.GlobalRank)
+	}
+
+	countryRank := "#Unranked"
+	if user.Statistics.CountryRank != nil {
+		countryRank = "#" + p.Sprintf("%d", *user.Statistics.CountryRank)
+	}
+
+	peakRank := "N/A"
+	peakDate := "Unknown"
+	joinDate := "Unknown"
+
+	if user.RankHighest != nil {
+		if user.RankHighest.Rank > 0 {
+			peakRank = "#" + p.Sprintf("%d", user.RankHighest.Rank)
+		}
+		if user.RankHighest.UpdatedAt != nil {
+			peakDate = user.RankHighest.UpdatedAt.UTC().Format("02 Jan 2006")
+		}
+	}
+
+	if user.JoinDate != nil {
+		joinDate = user.JoinDate.UTC().Format("02 Jan 2006")
+	}
+
+	//composition du message avec les stats qu'on affiche
+	msg := fmt.Sprintf(
+		"◉ **Bancho Rank:** %s (%s%s)\n"+
+			"● **Date joined:** %v\n"+
+			"● **Peak rank: ** %s **From:** %v\n"+
+			"● **Level:** %v **Progress to next level:** %.0f%%\n"+
+			"● **PP:** %v **Acc:** %.2f%%\n"+
+			"● **Playcount:** %v (%v hrs)\n"+
+			"● **Ranks:** SSH `%v` SS `%v` SH `%v` S `%v` A `%v`",
+		rank, user.Country.Code, countryRank,
+		joinDate,
+		peakRank, peakDate,
+		user.Statistics.Level.Current, user.Statistics.Level.Progress,
+		user.Statistics.PP, user.Statistics.HitAcc,
+		user.Statistics.PlayCount, user.Statistics.PlayTime/3600,
+		user.Statistics.GradeCounts.SSH, user.Statistics.GradeCounts.SS, user.Statistics.GradeCounts.SH, user.Statistics.GradeCounts.S, user.Statistics.GradeCounts.A,
+	)
+
+	embed := &discordgo.MessageEmbed{
+		Color:       0xFF66AA,
+		Description: msg,
+		Author: &discordgo.MessageEmbedAuthor{
+			Name: "osu! Standard Profile for " + user.Username,
+			URL:  fmt.Sprintf("https://osu.ppy.sh/users/%d", user.ID),
+		},
+		Thumbnail: &discordgo.MessageEmbedThumbnail{
+			URL: user.AvatarUrl,
+		},
+		Footer: &discordgo.MessageEmbedFooter{
+			Text: "from https://osu.ppy.sh",
+		},
+	}
+
+	//affichage de la réponse finale
+	_, err = s.InteractionResponseEdit(ic.Interaction, &discordgo.WebhookEdit{
+		Embeds: &[]*discordgo.MessageEmbed{embed},
+	})
+}
+
 func (r *Registry) handleOsumap(s *discordgo.Session, ic *discordgo.InteractionCreate) {
 	if r.osuClient == nil {
 		_ = s.InteractionRespond(ic.Interaction, &discordgo.InteractionResponse{
@@ -381,5 +406,51 @@ func (r *Registry) handleOsumap(s *discordgo.Session, ic *discordgo.InteractionC
 	})
 	if err != nil {
 		log.Println("InteractionResponseEdit error:", err)
+	}
+}
+
+func (r *Registry) handleOsulink(s *discordgo.Session, ic *discordgo.InteractionCreate) {
+	discordID := ic.Member.User.ID
+	if ic.Member == nil && ic.User != nil {
+		discordID = ic.User.ID // DM / contexte utilisateur
+	}
+
+	opts := ic.ApplicationCommandData().Options
+	if len(opts) == 0 {
+		return
+	}
+
+	sub := opts[0]
+	switch sub.Name {
+	case "set":
+		username := strings.TrimSpace(sub.Options[0].StringValue())
+		if username == "" {
+			respondEphemeral(s, ic, "osu! username not found.")
+			return
+		}
+
+		var osuID int64
+		if r.osuClient != nil {
+			if profile, err := r.osuClient.GetUser(username); err == nil && profile != nil {
+				username = profile.Username
+				osuID = profile.ID
+			}
+		}
+
+		if err := r.osuLinks.Set(discordID, username, osuID); err != nil {
+			log.Println("osuLinks Set error:", err)
+			respondEphemeral(s, ic, "Could not save your osu! account.")
+			return
+		}
+
+		respondEphemeral(s, ic, fmt.Sprintf("Linked your Discord account to **%s**.", username))
+
+	case "unlink":
+		if err := r.osuLinks.Delete(discordID); err != nil {
+			log.Println("osuLinks Delete error:", err)
+			respondEphemeral(s, ic, "Could not unlink your osu! account.")
+			return
+		}
+		respondEphemeral(s, ic, "Unlinked your osu! account.")
 	}
 }

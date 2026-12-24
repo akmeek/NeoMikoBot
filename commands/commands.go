@@ -39,12 +39,14 @@ type Command struct {
 
 type Registry struct {
 	osuClient *osu.Client
+	osuLinks  *osu.LinkStore
 	byName    map[string]Command
 }
 
-func NewRegistry(osuClient *osu.Client) *Registry {
+func NewRegistry(osuClient *osu.Client, osuLinks *osu.LinkStore) *Registry {
 	r := &Registry{
 		osuClient: osuClient,
+		osuLinks:  osuLinks,
 	}
 	r.byName = buildIndex(r.entries())
 	return r
@@ -71,6 +73,10 @@ func (r *Registry) entries() []Command {
 		{
 			Definition: osumapCommand,
 			Handler:    r.handleOsumap,
+		},
+		{
+			Definition: osulinkCommand,
+			Handler:    r.handleOsulink,
 		},
 		{
 			Definition: xivcreateeventCommand,
@@ -110,4 +116,14 @@ func (r *Registry) Dispatch(s *discordgo.Session, ic *discordgo.InteractionCreat
 		return
 	}
 	cmd.Handler(s, ic)
+}
+
+func respondEphemeral(s *discordgo.Session, ic *discordgo.InteractionCreate, content string) {
+	_ = s.InteractionRespond(ic.Interaction, &discordgo.InteractionResponse{
+		Type: discordgo.InteractionResponseChannelMessageWithSource,
+		Data: &discordgo.InteractionResponseData{
+			Content: content,
+			Flags:   discordgo.MessageFlagsEphemeral,
+		},
+	})
 }
