@@ -11,8 +11,14 @@ Sometimes when I struggle with some concept or other stuff, I tend to put in com
 | - | - |
 | /test | Answers with yes. |
 | /roll | Roll a dice. |
-| /osuprofile | Displays osu! profile with basic statistics from a named player. |
+| - | - |
 | /osumap | Displays info for a map with the given ID. |
+| /osulink (set/remove) <username> | Links an osu! username to your discord account. |
+| /osuprofile | Displays osu! profile with basic statistics from a named player. Leaving the name empty will show your profile stats if /osulink is set |
+| /osutop | Shows the top 5 of a player |
+| /osurecent | Shows the most recent score of a player |
+| /whoami | Shows your linked osu! username, only visible to you. |
+
 
 # Random features
 
