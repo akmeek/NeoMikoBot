@@ -2,7 +2,6 @@ package commands
 
 import (
 	"go-discord-bot/osu"
-	"strings"
 
 	"github.com/bwmarrin/discordgo"
 )
@@ -31,23 +30,6 @@ func resolveUsername(ic *discordgo.InteractionCreate) string {
 	}
 
 	return "User"
-}
-
-func (r *Registry) resolveOsuUsername(ic *discordgo.InteractionCreate, explicit string) (string, error) {
-	if trimmed := strings.TrimSpace(explicit); trimmed != "" {
-		return trimmed, nil
-	}
-
-	discordID := interactionUserID(ic)
-	if r.osuLinks == nil || discordID == "" {
-		return "", osu.ErrNotLinked
-	}
-
-	link, ok := r.osuLinks.Get(discordID)
-	if !ok || strings.TrimSpace(link.OsuUsername) == "" {
-		return "", osu.ErrNotLinked
-	}
-	return link.OsuUsername, nil
 }
 
 type Command struct {

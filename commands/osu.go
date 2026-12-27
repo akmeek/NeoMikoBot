@@ -22,7 +22,7 @@ var osuprofileCommand = &discordgo.ApplicationCommand{
 			Type:        discordgo.ApplicationCommandOptionString,
 			Name:        "username",
 			Description: "osu! username",
-			Required:    true,
+			Required:    false,
 		},
 	},
 }
@@ -107,6 +107,23 @@ func (r *Registry) handleWhoami(s *discordgo.Session, ic *discordgo.InteractionC
 	}
 
 	respondEphemeral(s, ic, msg)
+}
+
+func (r *Registry) resolveOsuUsername(ic *discordgo.InteractionCreate, explicit string) (string, error) {
+	if trimmed := strings.TrimSpace(explicit); trimmed != "" {
+		return trimmed, nil
+	}
+
+	discordID := interactionUserID(ic)
+	if r.osuLinks == nil || discordID == "" {
+		return "", osu.ErrNotLinked
+	}
+
+	link, ok := r.osuLinks.Get(discordID)
+	if !ok || strings.TrimSpace(link.OsuUsername) == "" {
+		return "", osu.ErrNotLinked
+	}
+	return link.OsuUsername, nil
 }
 
 func interactionUserID(ic *discordgo.InteractionCreate) string {
@@ -509,6 +526,10 @@ func (r *Registry) handleOsulink(s *discordgo.Session, ic *discordgo.Interaction
 	sub := opts[0]
 	switch sub.Name {
 	case "set":
+		if r.osuLinks == nil {
+			respondEphemeral(s, ic, "Link storage is not configured.")
+			return
+		}
 		username := strings.TrimSpace(sub.Options[0].StringValue())
 		if username == "" {
 			respondEphemeral(s, ic, "osu! username not found.")
