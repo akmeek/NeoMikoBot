@@ -1,6 +1,7 @@
 package commands
 
 import (
+	"errors"
 	"fmt"
 	"go-discord-bot/osu"
 	"log"
@@ -62,6 +63,60 @@ var osulinkCommand = &discordgo.ApplicationCommand{
 			Type:        discordgo.ApplicationCommandOptionSubCommand,
 		},
 	},
+}
+
+var osumeCommand = &discordgo.ApplicationCommand{
+	Name:        "osume",
+	Description: "Display your osu! profile. Must have used /osulink before.",
+	Options: []*discordgo.ApplicationCommandOption{
+		{
+			Name:        "mode",
+			Description: "Game mode (osu, taiko, fruits, mania).",
+			Type:        discordgo.ApplicationCommandOptionString,
+			Required:    false,
+		},
+	},
+}
+
+var whoamiCommand = &discordgo.ApplicationCommand{
+	Name:        "whoami",
+	Description: "Check which osu! account is linked to your Discord profile.",
+}
+
+func (r *Registry) handleWhoami(s *discordgo.Session, ic *discordgo.InteractionCreate) {
+	discordID := interactionUserID(ic)
+	if discordID == "" {
+		respondEphemeral(s, ic, "Unable to identify your Discord account.")
+		return
+	}
+
+	if r.osuLinks == nil {
+		respondEphemeral(s, ic, "Link storage is not configured.")
+		return
+	}
+
+	link, ok := r.osuLinks.Get(discordID)
+	if !ok || strings.TrimSpace(link.OsuUsername) == "" {
+		respondEphemeral(s, ic, "You haven't linked an osu! account yet. Use `/osulink set <username>`.")
+		return
+	}
+
+	msg := fmt.Sprintf("You are **%s**.", link.OsuUsername)
+	if link.OsuUserID > 0 {
+		msg = fmt.Sprintf("You are [**%s**](https://osu.ppy.sh/users/%d).", link.OsuUsername, link.OsuUserID)
+	}
+
+	respondEphemeral(s, ic, msg)
+}
+
+func interactionUserID(ic *discordgo.InteractionCreate) string {
+	if ic.Member != nil && ic.Member.User != nil {
+		return ic.Member.User.ID
+	}
+	if ic.User != nil {
+		return ic.User.ID
+	}
+	return ""
 }
 
 func statusColor(status string) int {
@@ -249,35 +304,37 @@ func buildBeatmapEmbed(beatmapset *osu.Beatmapset, d osu.Beatmap) *discordgo.Mes
 
 func (r *Registry) handleOsuprofile(s *discordgo.Session, ic *discordgo.InteractionCreate) {
 	if r.osuClient == nil {
-		_ = s.InteractionRespond(ic.Interaction, &discordgo.InteractionResponse{
-			Type: discordgo.InteractionResponseChannelMessageWithSource,
-			Data: &discordgo.InteractionResponseData{
-				Content: "osu! client is not configured.",
-				Flags:   discordgo.MessageFlagsEphemeral,
-			},
-		})
+		respondEphemeral(s, ic, "osu! client is not configured.")
 		return
 	}
 
-	//récupère la valeur saisie par l'utilisateur
-	username := ic.ApplicationCommandData().Options[0].StringValue()
+	var explicitUsername, mode string
+	for _, opt := range ic.ApplicationCommandData().Options {
+		switch opt.Name {
+		case "username":
+			explicitUsername = strings.TrimSpace(opt.StringValue())
+		case "mode":
+			mode = strings.TrimSpace(opt.StringValue())
+		}
+	}
 
-	// Indique à Discord qu'on réfléchit pendant l'appel réseau
-	_ = s.InteractionRespond(ic.Interaction, &discordgo.InteractionResponse{
-		Type: discordgo.InteractionResponseDeferredChannelMessageWithSource,
-	})
-
-	user, err := r.osuClient.GetUser(username)
+	username, err := r.resolveOsuUsername(ic, explicitUsername)
 	if err != nil {
-		log.Println("osu GetUser error:", err)
-		msg := fmt.Sprintf("Player `%s` not found.", username)
-		_, _ = s.InteractionResponseEdit(ic.Interaction, &discordgo.WebhookEdit{Content: &msg})
+		if errors.Is(err, osu.ErrNotLinked) {
+			respondEphemeral(s, ic, "No username provided and no osu! account linked. Use `/osulink set <username>`.")
+			return
+		}
+		respondEphemeral(s, ic, "Unable to resolve osu! username.")
 		return
 	}
 
+	r.renderOsuProfile(s, ic, username, mode)
+}
+
+func buildOsuProfileEmbed(user *osu.User, mode string) *discordgo.MessageEmbed {
 	p := message.NewPrinter(language.English)
+
 	rank := "Unranked"
-	// si le rank existe bel et bien, on l'affecte a notre variable rank
 	if user.Statistics.GlobalRank != nil {
 		rank = "#" + p.Sprintf("%d", *user.Statistics.GlobalRank)
 	}
@@ -304,7 +361,6 @@ func (r *Registry) handleOsuprofile(s *discordgo.Session, ic *discordgo.Interact
 		joinDate = user.JoinDate.UTC().Format("02 Jan 2006")
 	}
 
-	//composition du message avec les stats qu'on affiche
 	msg := fmt.Sprintf(
 		"◉ **Bancho Rank:** %s (%s%s)\n"+
 			"● **Date joined:** %v\n"+
@@ -322,11 +378,16 @@ func (r *Registry) handleOsuprofile(s *discordgo.Session, ic *discordgo.Interact
 		user.Statistics.GradeCounts.SSH, user.Statistics.GradeCounts.SS, user.Statistics.GradeCounts.SH, user.Statistics.GradeCounts.S, user.Statistics.GradeCounts.A,
 	)
 
-	embed := &discordgo.MessageEmbed{
+	modeLabel := "Standard"
+	if mode != "" {
+		modeLabel = mode
+	}
+
+	return &discordgo.MessageEmbed{
 		Color:       0xFF66AA,
 		Description: msg,
 		Author: &discordgo.MessageEmbedAuthor{
-			Name: "osu! Standard Profile for " + user.Username,
+			Name: fmt.Sprintf("osu! %s Profile for %s", modeLabel, user.Username),
 			URL:  fmt.Sprintf("https://osu.ppy.sh/users/%d", user.ID),
 		},
 		Thumbnail: &discordgo.MessageEmbedThumbnail{
@@ -336,11 +397,34 @@ func (r *Registry) handleOsuprofile(s *discordgo.Session, ic *discordgo.Interact
 			Text: "from https://osu.ppy.sh",
 		},
 	}
+}
 
-	//affichage de la réponse finale
+func (r *Registry) renderOsuProfile(s *discordgo.Session, ic *discordgo.InteractionCreate, username, mode string) {
+	_ = s.InteractionRespond(ic.Interaction, &discordgo.InteractionResponse{
+		Type: discordgo.InteractionResponseDeferredChannelMessageWithSource,
+	})
+
+	editError := func(text string) {
+		_, _ = s.InteractionResponseEdit(ic.Interaction, &discordgo.WebhookEdit{
+			Content: &text,
+		})
+	}
+
+	// Adapte selon la signature exacte de ton client osu!
+	profile, err := r.osuClient.GetUser(username)
+	if err != nil || profile == nil {
+		log.Println("osu GetUser error:", err)
+		editError(fmt.Sprintf("Could not load osu! profile for **%s**.", username))
+		return
+	}
+
+	embed := buildOsuProfileEmbed(profile, mode) // ta logique d'embed actuelle
 	_, err = s.InteractionResponseEdit(ic.Interaction, &discordgo.WebhookEdit{
 		Embeds: &[]*discordgo.MessageEmbed{embed},
 	})
+	if err != nil {
+		log.Println("InteractionResponseEdit error:", err)
+	}
 }
 
 func (r *Registry) handleOsumap(s *discordgo.Session, ic *discordgo.InteractionCreate) {
@@ -410,13 +494,15 @@ func (r *Registry) handleOsumap(s *discordgo.Session, ic *discordgo.InteractionC
 }
 
 func (r *Registry) handleOsulink(s *discordgo.Session, ic *discordgo.InteractionCreate) {
-	discordID := ic.Member.User.ID
-	if ic.Member == nil && ic.User != nil {
-		discordID = ic.User.ID // DM / contexte utilisateur
+	discordID := interactionUserID(ic)
+	if discordID == "" {
+		respondEphemeral(s, ic, "Unable to identify your Discord account.")
+		return
 	}
 
 	opts := ic.ApplicationCommandData().Options
 	if len(opts) == 0 {
+		respondEphemeral(s, ic, "Please specify a subcommand (`set` or `remove`).")
 		return
 	}
 
@@ -445,12 +531,46 @@ func (r *Registry) handleOsulink(s *discordgo.Session, ic *discordgo.Interaction
 
 		respondEphemeral(s, ic, fmt.Sprintf("Linked your Discord account to **%s**.", username))
 
-	case "unlink":
+	case "remove", "unlink":
+		if r.osuLinks == nil {
+			respondEphemeral(s, ic, "Link storage is not configured.")
+			return
+		}
 		if err := r.osuLinks.Delete(discordID); err != nil {
 			log.Println("osuLinks Delete error:", err)
 			respondEphemeral(s, ic, "Could not unlink your osu! account.")
 			return
 		}
 		respondEphemeral(s, ic, "Unlinked your osu! account.")
+	default:
+		respondEphemeral(s, ic, fmt.Sprintf("Unknown subcommand `%s`.", sub.Name))
 	}
+}
+
+func (r *Registry) handleOsume(s *discordgo.Session, ic *discordgo.InteractionCreate) {
+	if r.osuClient == nil {
+		respondEphemeral(s, ic, "osu! client is not configured.")
+		return
+	}
+
+	discordID := interactionUserID(ic)
+	if discordID == "" || r.osuLinks == nil {
+		respondEphemeral(s, ic, "Unable to identify your Discord account.")
+		return
+	}
+
+	link, ok := r.osuLinks.Get(discordID)
+	if !ok || strings.TrimSpace(link.OsuUsername) == "" {
+		respondEphemeral(s, ic, "No osu! account is linked to your Discord profile. Use `/osulink set <username>` first.")
+		return
+	}
+
+	var mode string
+	for _, opt := range ic.ApplicationCommandData().Options {
+		if opt.Name == "mode" {
+			mode = strings.TrimSpace(opt.StringValue())
+		}
+	}
+
+	r.renderOsuProfile(s, ic, link.OsuUsername, mode)
 }

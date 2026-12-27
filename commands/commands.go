@@ -2,6 +2,7 @@ package commands
 
 import (
 	"go-discord-bot/osu"
+	"strings"
 
 	"github.com/bwmarrin/discordgo"
 )
@@ -30,6 +31,23 @@ func resolveUsername(ic *discordgo.InteractionCreate) string {
 	}
 
 	return "User"
+}
+
+func (r *Registry) resolveOsuUsername(ic *discordgo.InteractionCreate, explicit string) (string, error) {
+	if trimmed := strings.TrimSpace(explicit); trimmed != "" {
+		return trimmed, nil
+	}
+
+	discordID := interactionUserID(ic)
+	if r.osuLinks == nil || discordID == "" {
+		return "", osu.ErrNotLinked
+	}
+
+	link, ok := r.osuLinks.Get(discordID)
+	if !ok || strings.TrimSpace(link.OsuUsername) == "" {
+		return "", osu.ErrNotLinked
+	}
+	return link.OsuUsername, nil
 }
 
 type Command struct {
@@ -71,12 +89,20 @@ func (r *Registry) entries() []Command {
 			Handler:    r.handleOsuprofile,
 		},
 		{
+			Definition: whoamiCommand,
+			Handler:    r.handleWhoami,
+		},
+		{
 			Definition: osumapCommand,
 			Handler:    r.handleOsumap,
 		},
 		{
 			Definition: osulinkCommand,
 			Handler:    r.handleOsulink,
+		},
+		{
+			Definition: osumeCommand,
+			Handler:    r.handleOsume,
 		},
 		{
 			Definition: xivcreateeventCommand,
