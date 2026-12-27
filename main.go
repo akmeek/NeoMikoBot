@@ -30,7 +30,7 @@ func main() {
 	if osuClientID != "" && osuClientSecret != "" {
 		osuClient = osu.NewClient(osuClientID, osuClientSecret)
 	} else {
-		log.Println("warning: OSU_CLIENT_ID or OSU_CLIENT_SECRET missing, /osuprofile will be disabled")
+		log.Println("warning: OSU_CLIENT_ID or OSU_CLIENT_SECRET missing, osu commands will be disabled")
 	}
 
 	sess, err := discordgo.New("Bot " + token)
