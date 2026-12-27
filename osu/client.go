@@ -96,6 +96,26 @@ type Beatmap struct {
 	MaxCombo         int     `json:"max_combo"`
 }
 
+type Score struct {
+	ID         int64    `json:"id"`
+	Rank       string   `json:"rank"`
+	PP         *float64 `json:"pp"`
+	Accuracy   float64  `json:"accuracy"`
+	Score      int64    `json:"score"`
+	MaxCombo   int      `json:"max_combo"`
+	Mods       []string `json:"mods"`
+	Passed     bool     `json:"passed"`
+	CreatedAt  string   `json:"created_at"`
+	Statistics struct {
+		Count300  int `json:"count_300"`
+		Count100  int `json:"count_100"`
+		Count50   int `json:"count_50"`
+		CountMiss int `json:"count_miss"`
+	} `json:"statistics"`
+	Beatmap    Beatmap    `json:"beatmap"`
+	Beatmapset Beatmapset `json:"beatmapset"`
+}
+
 func NewClient(clientID, clientSecret string) *Client {
 	return &Client{
 		clientID:     clientID,
@@ -347,4 +367,49 @@ func (s *LinkStore) Delete(discordID string) error {
 
 	delete(s.users, discordID)
 	return s.saveLocked()
+}
+
+func (c *Client) GetUserScores(userID int64, scoreType, mode string, limit int, includeFails bool) ([]Score, error) {
+	token, err := c.getToken()
+	if err != nil {
+		return nil, err
+	}
+
+	params := url.Values{}
+	params.Set("limit", fmt.Sprintf("%d", limit))
+	if mode != "" {
+		params.Set("mode", mode)
+	}
+	if scoreType == "recent" {
+		if includeFails {
+			params.Set("include_fails", "1")
+		} else {
+			params.Set("include_fails", "0")
+		}
+	}
+
+	endpoint := fmt.Sprintf("https://osu.ppy.sh/api/v2/users/%d/scores/%s?%s", userID, scoreType, params.Encode())
+	req, err := http.NewRequest(http.MethodGet, endpoint, nil)
+	if err != nil {
+		return nil, err
+	}
+	req.Header.Set("Authorization", "Bearer "+token)
+	req.Header.Set("Accept", "application/json")
+
+	resp, err := c.httpClient.Do(req)
+	if err != nil {
+		return nil, err
+	}
+	defer resp.Body.Close()
+
+	if resp.StatusCode != http.StatusOK {
+		raw, _ := io.ReadAll(resp.Body)
+		return nil, fmt.Errorf("osu api failed (%d): %s", resp.StatusCode, string(raw))
+	}
+
+	var scores []Score
+	if err := json.NewDecoder(resp.Body).Decode(&scores); err != nil {
+		return nil, err
+	}
+	return scores, nil
 }

@@ -83,15 +83,19 @@ func (r *Registry) entries() []Command {
 			Handler:    r.handleOsulink,
 		},
 		{
-			Definition: osumeCommand,
-			Handler:    r.handleOsume,
+			Definition: osurecentCommand,
+			Handler:    r.handleOsurecent,
 		},
 		{
-			Definition: xivcreateeventCommand,
-			Handler: func(s *discordgo.Session, ic *discordgo.InteractionCreate) {
-				handleXivcreateevent(s, ic)
-			},
+			Definition: osutopCommand,
+			Handler:    r.handleOsutop,
 		},
+		//		{
+		//			Definition: xivcreateeventCommand,
+		//			Handler: func(s *discordgo.Session, ic *discordgo.InteractionCreate) {
+		//				handleXivcreateevent(s, ic)
+		//			},
+		//		},
 	}
 }
 
